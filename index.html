@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>영상검사 기록 탐색기</title>
+  <style>
+    :root {
+      /* 크림색 배경 및 카드 팔레트 */
+      --bg: #faf6ed;
+      --surface: #fffdf8;
+      --surface-subtle: #f3ede0;
+
+      /* 브랜드 짙은 녹색 (흰색 텍스트 대비 약 7.8:1) */
+      --brand: #1b5e3a;
+      --brand-hover: #14472b;
+      --brand-soft: #e6f2eb;
+
+      /* 텍스트 (WCAG AA 4.5:1 이상 엄격 준수) */
+      --text: #1a241e;
+      --text-muted: #46544c;
+
+      /* 테두리 및 구분선 */
+      --border: #d8d0c0;
+      --border-soft: #e8e1d3;
+
+      /* 안내 배너 색상 (대비 4.5:1 이상) */
+      --notice-bg: #fef7e6;
+      --notice-border: #d4a74a;
+      --notice-text: #6b4400;
+
+      /* 임상 상태 인디케이터 색상 */
+      --stripe-done: #1b5e3a;
+      --stripe-progress: #1d4ed8;
+      --stripe-wait: #b45309;
+      --stripe-default: #6b7280;
+
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 16px rgba(26, 36, 30, 0.07);
+      --shadow-sm: 0 2px 6px rgba(26, 36, 30, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 16px 20px 40px;
+    }
+
+    /* 1. 상단 임상 헤더 바: 작고 단정한 보조 위계 */
+    .clinical-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background-color: var(--brand);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      flex-shrink: 0;
+    }
+
+    .brand-text h1 {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--brand);
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+    }
+
+    .brand-text p {
+      margin: 0;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .source-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .source-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--brand);
+    }
+
+    /* data.js 미연동 시 안내 배너 */
+    .notice-banner {
+      display: none;
+      background-color: var(--notice-bg);
+      border: 1px solid var(--notice-border);
+      color: var(--notice-text);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 0.86rem;
+      line-height: 1.5;
+    }
+
+    .notice-banner.visible {
+      display: block;
+    }
+
+    .notice-banner strong {
+      font-weight: 700;
+    }
+
+    .notice-banner code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      background-color: rgba(107, 68, 0, 0.08);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* 2. 메인 2단 레이아웃 (데스크톱 >= 960px) */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    /* 왼쪽 컬럼: 데스크톱에서 스크롤 시 고정 */
+    .left-panel {
+      position: sticky;
+      top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* 2x2 임상 KPI 요약 카드 */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .kpi-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .kpi-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: -0.01em;
+    }
+
+    .kpi-value {
+      font-size: 1.16rem;
+      font-weight: 800;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+
+    .kpi-sub {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-card.kpi-done .kpi-value {
+      color: #14532d;
+    }
+
+    .kpi-card.kpi-progress .kpi-value {
+      color: #1e40af;
+    }
+
+    .kpi-card.kpi-over30 .kpi-value {
+      color: #7c2d12;
+    }
+
+    /* 메인 기능 카드: 검사 기록 조건 조회 (가장 크고 뚜렷하게 강조) */
+    .hero-search {
+      background-color: var(--surface);
+      border: 2px solid var(--brand);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow);
+      padding: 22px 20px 20px;
+    }
+
+    .hero-header {
+      margin-bottom: 16px;
+    }
+
+    .hero-title {
+      margin: 0 0 4px;
+      font-size: 1.24rem;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .hero-hint {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .filter-form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .field select {
+      width: 100%;
+      height: 50px;
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 1.02rem;
+      font-weight: 500;
+      color: var(--text);
+      background-color: #ffffff;
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .field select:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(27, 94, 58, 0.2);
+    }
+
+    /* '30분 이상만 보기' 클릭 영역 */
+    .checkbox-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: var(--radius-md);
+      background-color: var(--surface-subtle);
+      border: 1.5px solid var(--border);
+      font-size: 0.94rem;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .checkbox-pill:hover {
+      background-color: var(--brand-soft);
+      border-color: var(--brand);
+    }
+
+    .checkbox-pill input[type="checkbox"] {
+      width: 19px;
+      height: 19px;
+      margin: 0;
+      accent-color: var(--brand);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .checkbox-pill input[type="checkbox"]:focus-visible {
+      outline: 3px solid rgba(27, 94, 58, 0.35);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:focus-visible {
+      outline: 3px solid rgba(27, 94, 58, 0.35);
+      outline-offset: 2px;
+    }
+
+    /* 메인 조회 버튼: 50px 높이, 전체 너비로 크게 강조 */
+    .btn-primary {
+      width: 100%;
+      height: 50px;
+      padding: 0 20px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #ffffff;
+      background-color: var(--brand);
+      border: 1.5px solid var(--brand);
+      border-radius: var(--radius-md);
+    }
+
+    .btn-primary:hover {
+      background-color: var(--brand-hover);
+      border-color: var(--brand-hover);
+    }
+
+    /* 보조 초기화 버튼: 작고 단정하게 */
+    .btn-secondary {
+      align-self: flex-end;
+      height: 36px;
+      padding: 0 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-secondary:hover {
+      background-color: #e7dfd0;
+    }
+
+    /* 오른쪽 컬럼: 검사 워크리스트 카드 */
+    .right-panel {
+      min-width: 0;
+    }
+
+    .worklist-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .worklist-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-bottom: 12px;
+    }
+
+    .worklist-title-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px 12px;
+    }
+
+    .worklist-title {
+      margin: 0;
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .worklist-summary {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .worklist-summary strong {
+      color: var(--brand);
+      font-weight: 700;
+    }
+
+    .legend-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+    }
+
+    .legend-dot.done { background-color: var(--stripe-done); }
+    .legend-dot.progress { background-color: var(--stripe-progress); }
+    .legend-dot.wait { background-color: var(--stripe-wait); }
+
+    .scroll-hint {
+      display: none;
+      width: 100%;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: -2px;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: #ffffff;
+    }
+
+    table {
+      width: 100%;
+      min-width: 600px;
+      border-collapse: collapse;
+      font-size: 0.89rem;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background-color: var(--surface-subtle);
+      color: var(--text);
+      font-weight: 700;
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1.5px solid var(--border);
+      white-space: nowrap;
+      font-size: 0.83rem;
+      letter-spacing: 0.01em;
+    }
+
+    tbody td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--text);
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr:nth-child(even) {
+      background-color: #fcfaf5;
+    }
+
+    tbody tr:hover {
+      background-color: var(--brand-soft);
+    }
+
+    /* 행 좌측 상태 인디케이터 스트라이프 */
+    tbody tr.row-done td:first-child {
+      box-shadow: inset 4px 0 0 var(--stripe-done);
+    }
+
+    tbody tr.row-progress td:first-child {
+      box-shadow: inset 4px 0 0 var(--stripe-progress);
+    }
+
+    tbody tr.row-wait td:first-child {
+      box-shadow: inset 4px 0 0 var(--stripe-wait);
+    }
+
+    tbody tr.row-default td:first-child {
+      box-shadow: inset 4px 0 0 var(--stripe-default);
+    }
+
+    td.id-cell {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      padding-left: 16px;
+    }
+
+    th.num,
+    td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 검사종류(Modality) 태그 (WCAG AA 4.5:1+ 준수) */
+    .modality-tag {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background-color: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .modality-ct {
+      background-color: #e6f2eb;
+      color: #14532d;
+      border-color: #bddac9;
+    }
+
+    .modality-mri {
+      background-color: #ede9fe;
+      color: #4c1d95;
+      border-color: #d4cbfa;
+    }
+
+    .modality-us {
+      background-color: #e0f2fe;
+      color: #0c4a6e;
+      border-color: #bae6fd;
+    }
+
+    .modality-xr {
+      background-color: #f3ede0;
+      color: #3f3626;
+      border-color: #d8d0c0;
+    }
+
+    .modality-mg {
+      background-color: #fce7f3;
+      color: #831843;
+      border-color: #f9c8e1;
+    }
+
+    /* 처리상태 고대비 배지 (모든 조합 WCAG AA 4.5:1 이상 준수) */
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.79rem;
+      font-weight: 700;
+    }
+
+    .status-badge::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: currentColor;
+    }
+
+    .status-done {
+      background-color: #e3f2e8;
+      color: #14532d;
+    }
+
+    .status-progress {
+      background-color: #e6f0fa;
+      color: #1e40af;
+    }
+
+    .status-wait {
+      background-color: #fef3c7;
+      color: #78350f;
+    }
+
+    .status-default {
+      background-color: #eceae4;
+      color: #2d3a33;
+    }
+
+    /* 소요시간 30분 이상 강조 표시 (대비 약 8.7:1) */
+    .duration-over {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background-color: #ffedd5;
+      color: #7c2d12;
+      font-weight: 800;
+    }
+
+    .empty-row td {
+      text-align: center;
+      padding: 44px 14px;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+      font-weight: 600;
+      background-color: #ffffff;
+    }
+
+    /* 태블릿 및 모바일 (< 960px): 1단 세로 배치 */
+    @media (max-width: 959px) {
+      .workspace-grid {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+
+      .left-panel {
+        position: static;
+      }
+
+      .actions {
+        flex-direction: row;
+        align-items: center;
+      }
+
+      .btn-primary {
+        flex: 1;
+      }
+
+      .btn-secondary {
+        align-self: auto;
+        height: 44px;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding: 12px 12px 28px;
+      }
+
+      .hero-search {
+        padding: 18px 14px;
+      }
+
+      .hero-title {
+        font-size: 1.15rem;
+      }
+
+      .scroll-hint {
+        display: block;
+      }
+
+      thead th,
+      tbody td {
+        padding: 9px 10px;
+        font-size: 0.84rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- 1. 상단 임상 헤더 바 -->
+    <header class="clinical-header">
+      <div class="brand-group">
+        <span class="brand-mark" aria-hidden="true">RIS</span>
+        <div class="brand-text">
+          <h1>영상검사 기록 탐색기</h1>
+          <p>방사선과 학습용 RIS 워크리스트 탐색기</p>
+        </div>
+      </div>
+      <div class="header-meta">
+        <span id="dataSourceBadge" class="source-badge">
+          <span class="source-dot" aria-hidden="true"></span>
+          <span id="dataSourceText">미리보기 샘플</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- data.js 미연동 안내 배너 -->
+    <section id="dataNoticeBanner" class="notice-banner" role="status" aria-live="polite">
+      <strong>로컬 <code>data.js</code> 파일을 찾지 못해 미리보기 샘플(30건)을 표시하고 있습니다.</strong>
+      실제 데이터를 사용하려면 <code>index.html</code>과 같은 폴더에 <code>data.js</code> 파일이 있는지 파일 이름과 위치를 확인해 주세요.
+    </section>
+
+    <!-- 2. 메인 2단 워크스페이스 -->
+    <div class="workspace-grid">
+      <!-- 왼쪽 컬럼: KPI 2x2 카드 + 메인 조건 조회 패널 -->
+      <aside class="left-panel" aria-label="요약 지표 및 조회 조건">
+        <section class="kpi-grid" aria-label="검사 기록 요약 지표" aria-live="polite">
+          <div class="kpi-card">
+            <span class="kpi-label">조회</span>
+            <span class="kpi-value"><span id="kpiFiltered">0</span>건</span>
+            <span class="kpi-sub">/ 전체 <span id="kpiTotal">0</span>건</span>
+          </div>
+          <div class="kpi-card kpi-done">
+            <span class="kpi-label">완료</span>
+            <span class="kpi-value"><span id="kpiDone">0</span>건</span>
+            <span class="kpi-sub">처리 완료</span>
+          </div>
+          <div class="kpi-card kpi-progress">
+            <span class="kpi-label">진행중</span>
+            <span class="kpi-value"><span id="kpiProgress">0</span>건</span>
+            <span class="kpi-sub">대기 <span id="kpiWait">0</span>건</span>
+          </div>
+          <div class="kpi-card kpi-over30">
+            <span class="kpi-label">30분 이상</span>
+            <span class="kpi-value"><span id="kpiOver30">0</span>건</span>
+            <span class="kpi-sub">소요시간 ≥ 30분</span>
+          </div>
+        </section>
+
+        <section class="hero-search" aria-label="검사 기록 조건 조회">
+          <div class="hero-header">
+            <h2 class="hero-title">검사 기록 조건 조회</h2>
+            <p class="hero-hint">조건을 선택한 뒤 조회하기를 눌러 주세요.</p>
+          </div>
+
+          <form id="filterForm" class="filter-form">
+            <div class="field">
+              <label for="examTypeSelect">검사종류</label>
+              <select id="examTypeSelect" name="검사종류">
+                <option value="전체">전체</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="statusSelect">처리상태</label>
+              <select id="statusSelect" name="처리상태">
+                <option value="전체">전체</option>
+              </select>
+            </div>
+
+            <label class="checkbox-pill" for="over30Checkbox">
+              <input type="checkbox" id="over30Checkbox" name="over30" />
+              <span>30분 이상만 보기</span>
+            </label>
+
+            <div class="actions">
+              <button type="submit" id="searchBtn" class="btn-primary">조회하기</button>
+              <button type="button" id="resetBtn" class="btn-secondary">초기화</button>
+            </div>
+          </form>
+        </section>
+      </aside>
+
+      <!-- 오른쪽 컬럼: 검사 워크리스트 테이블 -->
+      <section class="right-panel" aria-label="검사 워크리스트">
+        <div class="worklist-card">
+          <div class="worklist-header">
+            <div class="worklist-title-group">
+              <h2 class="worklist-title">검사 워크리스트</h2>
+              <span class="worklist-summary" aria-live="polite">
+                조회 건수 <strong id="summaryFiltered">0</strong>건 / 전체 건수 <span id="summaryTotal">0</span>건
+              </span>
+            </div>
+
+            <div class="legend-group" aria-hidden="true">
+              <span class="legend-item"><span class="legend-dot done"></span>완료</span>
+              <span class="legend-item"><span class="legend-dot progress"></span>진행중</span>
+              <span class="legend-item"><span class="legend-dot wait"></span>대기</span>
+            </div>
+
+            <span class="scroll-hint">표가 넓으면 좌우로 밀어 확인하세요</span>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">검사ID</th>
+                  <th scope="col">검사실</th>
+                  <th scope="col">검사종류</th>
+                  <th scope="col">촬영부위</th>
+                  <th scope="col">처리상태</th>
+                  <th scope="col" class="num">소요시간_분</th>
+                </tr>
+              </thead>
+              <tbody id="recordsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 같은 폴더의 data.js를 먼저 불러옵니다 -->
+  <script src="./data.js" onerror="window.__dataLoadError = true"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. 미리보기용 기본 샘플 데이터 (30건)
+      //    로컬 data.js의 window.examRecords가 존재하면 해당 데이터를 우선 사용합니다.
+      // =========================================================================
+      const FALLBACK_RECORDS = [
+        {"검사ID":"R001","검사실":"CT실 2","검사종류":"CT","촬영부위":"두부","처리상태":"완료","소요시간_분":27},
+        {"검사ID":"R002","검사실":"일반촬영실 2","검사종류":"일반촬영","촬영부위":"손목","처리상태":"완료","소요시간_분":9},
+        {"검사ID":"R003","검사실":"유방촬영실","검사종류":"유방촬영","촬영부위":"유방","처리상태":"완료","소요시간_분":9},
+        {"검사ID":"R004","검사실":"CT실 1","검사종류":"CT","촬영부위":"두부","처리상태":"완료","소요시간_분":33},
+        {"검사ID":"R005","검사실":"CT실 1","검사종류":"CT","촬영부위":"두부","처리상태":"대기","소요시간_분":19},
+        {"검사ID":"R006","검사실":"일반촬영실 2","검사종류":"일반촬영","촬영부위":"무릎","처리상태":"완료","소요시간_분":9},
+        {"검사ID":"R007","검사실":"CT실 1","검사종류":"CT","촬영부위":"복부","처리상태":"대기","소요시간_분":17},
+        {"검사ID":"R008","검사실":"CT실 1","검사종류":"CT","촬영부위":"흉부","처리상태":"완료","소요시간_분":27},
+        {"검사ID":"R009","검사실":"CT실 2","검사종류":"CT","촬영부위":"복부","처리상태":"완료","소요시간_분":42},
+        {"검사ID":"R010","검사실":"일반촬영실 2","검사종류":"일반촬영","촬영부위":"발목","처리상태":"대기","소요시간_분":14},
+        {"검사ID":"R011","검사실":"일반촬영실 1","검사종류":"일반촬영","촬영부위":"발목","처리상태":"완료","소요시간_분":21},
+        {"검사ID":"R012","검사실":"일반촬영실 2","검사종류":"일반촬영","촬영부위":"무릎","처리상태":"완료","소요시간_분":12},
+        {"검사ID":"R013","검사실":"MRI실 1","검사종류":"MRI","촬영부위":"어깨","처리상태":"완료","소요시간_분":28},
+        {"검사ID":"R014","검사실":"MRI실 1","검사종류":"MRI","촬영부위":"요추","처리상태":"완료","소요시간_분":24},
+        {"검사ID":"R015","검사실":"CT실 2","검사종류":"CT","촬영부위":"흉부","처리상태":"완료","소요시간_분":28},
+        {"검사ID":"R016","검사실":"CT실 1","검사종류":"CT","촬영부위":"흉부","처리상태":"완료","소요시간_분":34},
+        {"검사ID":"R017","검사실":"유방촬영실","검사종류":"유방촬영","촬영부위":"유방","처리상태":"대기","소요시간_분":22},
+        {"검사ID":"R018","검사실":"초음파실","검사종류":"초음파","촬영부위":"복부","처리상태":"완료","소요시간_분":29},
+        {"검사ID":"R019","검사실":"MRI실 1","검사종류":"MRI","촬영부위":"무릎","처리상태":"진행중","소요시간_분":62},
+        {"검사ID":"R020","검사실":"일반촬영실 1","검사종류":"일반촬영","촬영부위":"발목","처리상태":"대기","소요시간_분":9},
+        {"검사ID":"R021","검사실":"초음파실","검사종류":"초음파","촬영부위":"갑상선","처리상태":"진행중","소요시간_분":20},
+        {"검사ID":"R022","검사실":"CT실 2","검사종류":"CT","촬영부위":"복부","처리상태":"완료","소요시간_분":40},
+        {"검사ID":"R023","검사실":"MRI실 2","검사종류":"MRI","촬영부위":"무릎","처리상태":"완료","소요시간_분":39},
+        {"검사ID":"R024","검사실":"일반촬영실 2","검사종류":"일반촬영","촬영부위":"손목","처리상태":"진행중","소요시간_분":13},
+        {"검사ID":"R025","검사실":"유방촬영실","검사종류":"유방촬영","촬영부위":"유방","처리상태":"진행중","소요시간_분":15},
+        {"검사ID":"R026","검사실":"MRI실 2","검사종류":"MRI","촬영부위":"요추","처리상태":"진행중","소요시간_분":57},
+        {"검사ID":"R027","검사실":"CT실 2","검사종류":"CT","촬영부위":"두부","처리상태":"진행중","소요시간_분":23},
+        {"검사ID":"R028","검사실":"초음파실","검사종류":"초음파","촬영부위":"유방","처리상태":"완료","소요시간_분":30},
+        {"검사ID":"R029","검사실":"MRI실 1","검사종류":"MRI","촬영부위":"뇌","처리상태":"완료","소요시간_분":55},
+        {"검사ID":"R030","검사실":"CT실 1","검사종류":"CT","촬영부위":"두부","처리상태":"완료","소요시간_분":30}
+      ];
+
+      // =========================================================================
+      // 2. 상수 및 DOM 참조
+      // =========================================================================
+      const ALL_OPTION = '전체';
+      const COLUMNS = ['검사ID', '검사실', '검사종류', '촬영부위', '처리상태', '소요시간_분'];
+
+      const dataSourceText = document.getElementById('dataSourceText');
+      const dataNoticeBanner = document.getElementById('dataNoticeBanner');
+
+      const kpiFilteredEl = document.getElementById('kpiFiltered');
+      const kpiTotalEl = document.getElementById('kpiTotal');
+      const kpiDoneEl = document.getElementById('kpiDone');
+      const kpiProgressEl = document.getElementById('kpiProgress');
+      const kpiWaitEl = document.getElementById('kpiWait');
+      const kpiOver30El = document.getElementById('kpiOver30');
+
+      const summaryFilteredEl = document.getElementById('summaryFiltered');
+      const summaryTotalEl = document.getElementById('summaryTotal');
+
+      const filterForm = document.getElementById('filterForm');
+      const examTypeSelect = document.getElementById('examTypeSelect');
+      const statusSelect = document.getElementById('statusSelect');
+      const over30Checkbox = document.getElementById('over30Checkbox');
+      const resetBtn = document.getElementById('resetBtn');
+      const recordsBody = document.getElementById('recordsBody');
+
+      // =========================================================================
+      // 3. 데이터 소스 확인 (data.js 우선, 미연동 시 안내 배너 + 샘플 폴백)
+      // =========================================================================
+      const hasExternalData = !window.__dataLoadError && Array.isArray(window.examRecords);
+      const allRecords = hasExternalData ? window.examRecords : FALLBACK_RECORDS;
+
+      if (hasExternalData) {
+        dataSourceText.textContent = 'data.js 연동됨';
+      } else {
+        dataSourceText.textContent = '미리보기 샘플';
+        dataNoticeBanner.classList.add('visible');
+      }
+
+      // =========================================================================
+      // 4. 유틸리티 및 스타일 매핑 함수
+      // =========================================================================
+      function getUniqueValues(records, key) {
+        const set = new Set();
+        for (const item of records) {
+          if (item && item[key] !== undefined && item[key] !== null) {
+            const trimmed = String(item[key]).trim();
+            if (trimmed !== '') {
+              set.add(trimmed);
+            }
+          }
+        }
+        return Array.from(set).sort((a, b) => a.localeCompare(b, 'ko'));
+      }
+
+      function populateSelect(selectEl, values) {
+        selectEl.innerHTML = '';
+
+        const allOpt = document.createElement('option');
+        allOpt.value = ALL_OPTION;
+        allOpt.textContent = ALL_OPTION;
+        selectEl.appendChild(allOpt);
+
+        for (const value of values) {
+          const opt = document.createElement('option');
+          opt.value = value;
+          opt.textContent = value;
+          selectEl.appendChild(opt);
+        }
+
+        selectEl.value = ALL_OPTION;
+      }
+
+      function getStatusMeta(status) {
+        if (status === '완료') return { badge: 'status-done', row: 'row-done' };
+        if (status === '진행중') return { badge: 'status-progress', row: 'row-progress' };
+        if (status === '대기') return { badge: 'status-wait', row: 'row-wait' };
+        return { badge: 'status-default', row: 'row-default' };
+      }
+
+      function getModalityClass(type) {
+        const upper = type.toUpperCase();
+        if (upper.includes('CT')) return 'modality-ct';
+        if (upper.includes('MRI')) return 'modality-mri';
+        if (type.includes('초음파') || upper.includes('US')) return 'modality-us';
+        if (type.includes('유방') || upper.includes('MG')) return 'modality-mg';
+        if (type.includes('일반') || upper.includes('X-RAY') || upper.includes('XR')) return 'modality-xr';
+        return '';
+      }
+
+      // =========================================================================
+      // 5. KPI 요약 업데이트 및 테이블 렌더링
+      // =========================================================================
+      function updateKpis(records) {
+        let doneCount = 0;
+        let progressCount = 0;
+        let waitCount = 0;
+        let over30Count = 0;
+
+        for (const record of records) {
+          const status = String(record && record['처리상태'] !== undefined ? record['처리상태'] : '').trim();
+          const duration = Number(record && record['소요시간_분']);
+
+          if (status === '완료') {
+            doneCount += 1;
+          } else if (status === '진행중') {
+            progressCount += 1;
+          } else if (status === '대기') {
+            waitCount += 1;
+          }
+
+          if (!Number.isNaN(duration) && duration >= 30) {
+            over30Count += 1;
+          }
+        }
+
+        const filteredFormatted = records.length.toLocaleString('ko-KR');
+        const totalFormatted = allRecords.length.toLocaleString('ko-KR');
+
+        kpiFilteredEl.textContent = filteredFormatted;
+        kpiTotalEl.textContent = totalFormatted;
+        kpiDoneEl.textContent = doneCount.toLocaleString('ko-KR');
+        kpiProgressEl.textContent = progressCount.toLocaleString('ko-KR');
+        kpiWaitEl.textContent = waitCount.toLocaleString('ko-KR');
+        kpiOver30El.textContent = over30Count.toLocaleString('ko-KR');
+
+        summaryFilteredEl.textContent = filteredFormatted;
+        summaryTotalEl.textContent = totalFormatted;
+      }
+
+      function renderMessageRow(message) {
+        recordsBody.innerHTML = '';
+        const tr = document.createElement('tr');
+        tr.className = 'empty-row';
+        const td = document.createElement('td');
+        td.colSpan = COLUMNS.length;
+        td.textContent = message;
+        tr.appendChild(td);
+        recordsBody.appendChild(tr);
+      }
+
+      function renderTable(records) {
+        updateKpis(records);
+
+        if (records.length === 0) {
+          renderMessageRow('조건에 맞는 검사기록이 없습니다');
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        for (const record of records) {
+          const statusStr = String(record && record['처리상태'] !== undefined ? record['처리상태'] : '').trim();
+          const statusMeta = getStatusMeta(statusStr);
+
+          const tr = document.createElement('tr');
+          tr.className = statusMeta.row;
+
+          for (const col of COLUMNS) {
+            const td = document.createElement('td');
+            const rawValue = record && record[col] !== undefined && record[col] !== null ? record[col] : '';
+            const strValue = String(rawValue).trim();
+
+            if (col === '검사ID') {
+              td.className = 'id-cell';
+              td.textContent = strValue;
+            } else if (col === '검사종류') {
+              const tag = document.createElement('span');
+              tag.className = 'modality-tag ' + getModalityClass(strValue);
+              tag.textContent = strValue;
+              td.appendChild(tag);
+            } else if (col === '처리상태') {
+              const badge = document.createElement('span');
+              badge.className = 'status-badge ' + statusMeta.badge;
+              badge.textContent = strValue;
+              td.appendChild(badge);
+            } else if (col === '소요시간_분') {
+              td.className = 'num';
+              const numVal = Number(strValue);
+              if (!Number.isNaN(numVal) && numVal >= 30) {
+                const highlight = document.createElement('span');
+                highlight.className = 'duration-over';
+                highlight.textContent = strValue;
+                td.appendChild(highlight);
+              } else {
+                td.textContent = strValue;
+              }
+            } else {
+              td.textContent = strValue;
+            }
+
+            tr.appendChild(td);
+          }
+
+          fragment.appendChild(tr);
+        }
+
+        recordsBody.innerHTML = '';
+        recordsBody.appendChild(fragment);
+      }
+
+      // =========================================================================
+      // 6. 필터링 및 초기화 로직
+      // =========================================================================
+      function applyFilter() {
+        const selectedType = examTypeSelect.value.trim();
+        const selectedStatus = statusSelect.value.trim();
+        const onlyOver30 = over30Checkbox.checked;
+
+        const filtered = allRecords.filter((record) => {
+          const matchType =
+            selectedType === ALL_OPTION ||
+            String(record['검사종류'] ?? '').trim() === selectedType;
+          const matchStatus =
+            selectedStatus === ALL_OPTION ||
+            String(record['처리상태'] ?? '').trim() === selectedStatus;
+          const duration = Number(record['소요시간_분']);
+          const matchDuration = !onlyOver30 || (!Number.isNaN(duration) && duration >= 30);
+
+          return matchType && matchStatus && matchDuration;
+        });
+
+        renderTable(filtered);
+      }
+
+      function resetFilter() {
+        examTypeSelect.value = ALL_OPTION;
+        statusSelect.value = ALL_OPTION;
+        over30Checkbox.checked = false;
+        renderTable(allRecords);
+      }
+
+      // =========================================================================
+      // 7. 초기화 실행
+      // =========================================================================
+      try {
+        populateSelect(examTypeSelect, getUniqueValues(allRecords, '검사종류'));
+        populateSelect(statusSelect, getUniqueValues(allRecords, '처리상태'));
+        over30Checkbox.checked = false;
+
+        filterForm.addEventListener('submit', function (event) {
+          event.preventDefault();
+          applyFilter();
+        });
+
+        resetBtn.addEventListener('click', resetFilter);
+
+        renderTable(allRecords);
+      } catch (err) {
+        console.error('초기화 오류:', err);
+        renderMessageRow('데이터를 표시하는 중 오류가 발생했습니다.');
+      }
+    })();
+  </script>
+</body>
+</html>
